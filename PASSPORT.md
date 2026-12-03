@@ -24,13 +24,14 @@ index.html ──подключает──> engine.js ──> window.Kubopad �
 | `style.css` | тема (CSS-переменные в `:root`), сетка `.game` (3 колонки → 2 → 1), карточки `.card`, оверлей, чипы комбо/B2B, тач-панель при `pointer: coarse` |
 | `README.md` | запуск, управление, правила, точки настройки |
 | `package.json` | только `npm test`; зависимостей нет |
-| `test/` | ⚠ **отсутствует**, хотя README и `npm test` на него ссылаются |
+| `test/` | `engine.test.js` — юнит-тесты кривой скорости (пила); `ui.test.js` — синтаксис + проверка контракта id/атрибутов |
 
 ## engine.js
 
 ### Константы
 `COLS` 10, `ROWS` 18, `HIDDEN` 2 (буфер сверху), `HEIGHT` = ROWS+HIDDEN,
 `LOCK_DELAY` 500 мс, `MAX_RESETS` 15, `CLEAR_MS` 260 мс, `SOFT_DROP_MS` 30,
+`SPEED_MS_START` 1000, `SPEED_MS_FLOOR` 80, `SPEED_CYCLE_PEAK` 500 000, `SPEED_CYCLE_RESET` 100 000,
 `TYPES` (I J L O S T Z), `COLOR_ID` (тип → id блока в grid, 1…7),
 `BASE_SHAPE` (текстовые шаблоны), `SHAPES[type][rot]` (матрицы 4 поворотов, rot 0 = спавн),
 `KICKS_JLSTZ` / `KICKS_I` / `KICKS_180` (таблицы wall kick; Y смотрит вниз, поэтому смещения перевёрнуты относительно SRS),
@@ -54,16 +55,19 @@ index.html ──подключает──> engine.js ──> window.Kubopad �
 Действия игрока (все возвращают `false`, если действие невозможно): `move(dir)`, `rotate(dir)` — dir 1/−1/2,
 `softDrop()` (+1 очко за клетку), `hardDrop()` (+2 за клетку, сразу `lock`), `hold()`.
 Вспомогательные: `emit`, `takeFromBag` (7-bag), `playable()`, `collides(mat,x,y)`, `grounded()`,
-`ghostY()`, `dropInterval()` (кривая от уровня, минимум 30 мс), `fillFieldRows()`, `cellsOf(mat,x,y)`.
+`ghostY()`, `speedCycleScore()` (позиция в пилообразном цикле: если `score > SPEED_CYCLE_PEAK`,
+зацикливает в `[RESET, PEAK]` с периодом `CYCLE = PEAK − RESET = 400 000`),
+`dropInterval()` (линейная интерполяция от `SPEED_MS_START` к `SPEED_MS_FLOOR` по `speedCycleScore()/PEAK`;
+пол: `[FLOOR, START]`), `fillFieldRows()`, `cellsOf(mat,x,y)`.
 Внутренние: `resetLock()` (сброс таймера, но не более `MAX_RESETS`), `spawn(type)` (центр по X, верх в буфере; занятый спавн → top-out),
 `nextPiece()`, `detectSpin()` (`'full'` | `'mini'` | `null`; требуется ≥3 занятых угла вокруг центра T и последний ход — поворот),
 `lock()` (фиксация → lock-out при фиксации в буфере → подсчёт очков, B2B ×1.5, комбо 50×n×level, `spinStreak`),
 `collapse()` (удаление строк, perfect clear + бонус, +2000 за тетрадо в B2B, спавн следующей),
-`tick(dt)` (один кадр: таймер очистки, гравитация, lock delay), `clearProgress()`, `view()` (снимок для рендера).
+`tick(dt)` (один кадр: таймер очистки, гравитация, lock delay), `clearProgress()`, `view()` (снимок для рендера; содержит `speedLevel` ∈ [1, 10] — дискретизация пилы для отображения).
 
 События `emit`: `start`, `pause`, `resume`, `spawn`, `move`, `blocked`, `rotate`, `shiftDown` (кик с подъёмом → фигура опущена до опоры), `softDrop`, `hardDrop`, `lock`, `gravity`, `clear`, `levelUp`, `collapse`, `perfect`, `hold`, `gameOver`.
 
-Экспорт: `KUBOPAD_ENGINE_API` → `window.Kubopad` в браузере / `module.exports` в Node.
+Экспорт: `KUBOPAD_ENGINE_API` (Engine, COLS, ROWS, HIDDEN, HEIGHT, TYPES, COLOR_ID, SHAPES, LOCK_DELAY, CLEAR_MS, SOFT_DROP_MS, SPEED_MS_START, SPEED_MS_FLOOR, SPEED_CYCLE_PEAK, SPEED_CYCLE_RESET) → `window.Kubopad` в браузере / `module.exports` в Node.
 
 ## game.js (IIFE, обращается к `window.Kubopad`)
 
@@ -72,9 +76,9 @@ index.html ──подключает──> engine.js ──> window.Kubopad �
 `DANGER_ROWS` 2 — высота «красной зоны».
 
 Ключевые переменные: `gctx`/`hctx`/`nctx` (контексты трёх canvas), `tiles` (Map тип → спрайт),
-`fx {shake, flash}`, `particles[]`, `banner`, `dom` (кэш элементов по id), `engine`, `best`,
+`fx {shake, flash}`, `particles[]`, `banner`, `dom` (кэш элементов по id, включая `holdCard`), `engine`, `best`,
 `shownState` (последнее отрисованное состояние оверлея), `cellPx` (реальный размер клетки для жестов),
-ввод: `dasDir`, `dasTimer`, `arrTimer`, `softHeld`, `softTimer`, `held`, `stroke`;
+ввод: `dasDir`, `dasTimer`, `arrTimer`, `softHeld`, `softTimer`, `held`, `stroke` (`{x, y, t, steps, mode: 'idle'|'soft'}`);
 ключи `BEST_KEY = kubopad.best`, `MUTE_KEY = kubopad.muted`.
 
 Функции:
@@ -83,23 +87,23 @@ index.html ──подключает──> engine.js ──> window.Kubopad �
 поле — `drawBackground`, `highestFilledRow`, `drawDangerZone`, `drawView(view)` (блоки, анимация схлопывания строк, призрак, фигура, частицы, вспышка, баннер);
 эффекты — `burst(row,color,power)`, `updateFx(dt)`, `drawParticles`, `showBanner(text,sub,ms,color)`, `drawBanner`;
 превью — `drawMini(ctx,type,cx,cy,cell)`, `drawPreviews(view)`;
-статистика — `fmtTime(ms)`, `updateStats(view)`;
+статистика — `fmtTime(ms)`, `updateStats(view)` (в т.ч. `#speed` ← `view.speedLevel`);
 события — `onEvent(type,data)`: звук + тряска/вспышка + частицы + баннеры (Т-спин, тетрадо, комбо, идеальная очистка, уровень, конец) + запись рекорда;
 оверлей — `syncOverlay(force)` (тексты под `ready`/`paused`/`over`, `body[data-state]`), `primaryAction()` (start/resume/restart);
 ввод с клавиатуры — `pressDir`, `releaseDir`, `updateInput(dt)` (DAS→ARR, мягкий сброс), обработчики `keydown`/`keyup` по `event.code` (раскладка не важна), `toggleMute()`;
-тач — `measure()`, обработчики `pointerdown/move/up/cancel` на `#board` (жесты: сдвиг, сброс, поворот), таблица `padActions` + навешивание на `button[data-act]`;
+тач — `measure()`, обработчики `pointerdown/move/up/cancel` на `#board` (жесты: боковой сдвиг, вертикальный свайп вниз → удержание `softHeld` как ↓, тап → поворот; hardDrop из жеста убран), обработчик `pointerdown` на `#holdCard` → `engine.hold()`, таблица `padActions` + навешивание на `button[data-act]`;
 цикл — `frame(now)`: `updateInput` → `engine.tick(dt)` (dt ≤ 50 мс) → `updateFx` → `view()` → отрисовка/статы/оверлей → `requestAnimationFrame`.
 
-Зависимости от разметки: id `board`, `hold`, `next`, `score`, `level`, `lines`, `time`, `best`, `speed`, `chipCombo`, `chipB2B`, `overlay`, `overlayTitle`, `overlayText`, `overlayButton`, `pad`, `muteBtn`, `pauseBtn`; у кнопок панели — атрибут `data-act` (`left`, `right`, `soft`, `hard`, `rotateCW`, `rotateCCW`, `rotate180`, `hold`). При переименовании нужны синхронные правки в `index.html` и в `dom`/`padActions`.
+Зависимости от разметки: id `board`, `hold`, `holdCard`, `next`, `score`, `level`, `lines`, `time`, `best`, `speed`, `chipCombo`, `chipB2B`, `overlay`, `overlayTitle`, `overlayText`, `overlayButton`, `pad`, `muteBtn`, `pauseBtn`; у кнопок панели — атрибут `data-act` (`left`, `right`, `soft`, `hard`, `rotateCW`, `rotateCCW`, `rotate180`, `hold`). При переименовании нужны синхронные правки в `index.html` и в `dom`/`padActions`.
 
 ## index.html
 `<body data-state>` — единственный переключатель внешнего вида состояний;
-`.topbar` (заголовок + `#pauseBtn`, `#muteBtn`), `.game` = `.panel` (отложка + показатели) / `.stage` (`#board` + `.overlay`, ниже `#pad`) / `.panel` (очередь + шпаргалка клавиш) / `.foot` с формулой очков.
+`.topbar` (заголовок + `#pauseBtn`, `#muteBtn`), `.game` = `.panel` (отложка `#holdCard` с `#hold` + показатели) / `.stage` (`#board` + `.overlay`, ниже `#pad`) / `.panel` (очередь + шпаргалка клавиш) / `.foot` с формулой очков.
 
 ## style.css
 `:root` — палитра (`--bg`, `--panel`, `--line`, `--text`, `--dim`, `--accent`, `--good`, `--warn`, `--radius`);
 `.wrap`, `.topbar`, `.btn`, `.game` (3 колонки), `.card`/`.stat`/`.chips`, `#board`/`#hold`/`#next`,
-`.overlay` + окраска заголовка по `body[data-state]`, `.keys`, `.foot`;
+`.hold-card` (курсор pointer, `touch-action: manipulation`, `:active`-подсветка), `.overlay` + окраска заголовка по `body[data-state]`, `.keys`, `.foot`;
 `.pad` скрыт и включается только при `pointer: coarse`;
 брейкпоинты: `max-width 900px` (2 колонки через `grid-template-areas`), `540px` (1 колонка), `max-height 720px` (уплотнение).
 
@@ -110,7 +114,9 @@ index.html ──подключает──> engine.js ──> window.Kubopad �
 - раскладка интерфейса — `index.html` + `style.css`, при этом править словарь `dom` и `padActions`;
 - воспроизводимость партий: `new Engine({ seed })` (интерфейс сейчас играет без зерна);
 - конфиги темпа: `LOCK_DELAY`/`CLEAR_MS`/`MAX_RESETS` в движке, `DAS`/`ARR`/`SOFT` в интерфейсе;
-- отсутствуют: тесты (`test/engine.test.js`, `test/ui.test.js`), конфиг сборки/линтера, any CI.
+- кривая скорости: `SPEED_MS_START`, `SPEED_MS_FLOOR`, `SPEED_CYCLE_PEAK`, `SPEED_CYCLE_RESET` — все в `engine.js` в начале файла;
+- тесты: `npm test` запускает `test/engine.test.js` (пила скорости) и `test/ui.test.js` (синтаксис + контракт id);
+- отсутствуют: конфиг сборки/линтера, CI.
 
 ## Инварианты, которые нельзя ломать
 
