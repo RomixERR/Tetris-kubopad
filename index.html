@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b101c">
+<title>Кубопад — головоломка о падающих блоках</title>
+<meta name="description" content="Кубопад: аркадная головоломка о падающих фигурах. Семь фигур, отложка, Т-спины, комбо и идеальные очистки.">
+<link rel="stylesheet" href="style.css">
+</head>
+<body data-state="ready">
+<main class="wrap">
+
+  <header class="topbar">
+    <div class="brand">
+      <span class="logo" aria-hidden="true">▚</span>
+      <div class="brand-text">
+        <h1>Кубопад</h1>
+        <p>головастика о падающих блоках</p>
+      </div>
+    </div>
+    <div class="tools">
+      <button id="pauseBtn" class="btn" type="button">Пауза</button>
+      <button id="muteBtn" class="btn" type="button" aria-pressed="false">🔊 звук</button>
+    </div>
+  </header>
+
+  <div class="game">
+
+    <aside class="panel">
+      <section class="card">
+        <h2>Отложка</h2>
+        <canvas id="hold" width="80" height="48" aria-label="Отложенная фигура"></canvas>
+        <p class="hint">клавиша C или Shift</p>
+      </section>
+
+      <section class="card stats">
+        <h2>Показатели</h2>
+        <div class="stat"><span>Очки</span><b id="score">0</b></div>
+        <div class="stat"><span>Уровень</span><b id="level">1</b></div>
+        <div class="stat"><span>Линии</span><b id="lines">0</b></div>
+        <div class="stat"><span>Время</span><b id="time">00:00</b></div>
+        <div class="stat"><span>Рекорд</span><b id="best">0</b></div>
+        <div class="chips">
+          <span id="chipCombo">комбо</span>
+          <span id="chipB2B">B2B</span>
+        </div>
+      </section>
+    </aside>
+
+    <section class="stage">
+      <div class="board-wrap">
+        <canvas id="board" width="260" height="468" aria-label="Игровое поле"></canvas>
+
+        <div class="overlay" id="overlay">
+          <h2 id="overlayTitle">Кубопад</h2>
+          <p id="overlayText">Собирай ряды и не дай полю переполниться.</p>
+          <button id="overlayButton" class="btn primary" type="button">Играть</button>
+        </div>
+      </div>
+
+      <div class="pad" id="pad">
+        <button type="button" data-act="rotateCCW" aria-label="Поворот против часовой">⟲</button>
+        <button type="button" data-act="hold" aria-label="Отложка">⇅</button>
+        <button type="button" data-act="rotateCW" aria-label="Поворот по часовой">⟳</button>
+        <button type="button" data-act="left" aria-label="Влево">◀</button>
+        <button type="button" data-act="soft" aria-label="Мягкий сброс">▽</button>
+        <button type="button" data-act="right" aria-label="Вправо">▶</button>
+        <button type="button" data-act="rotate180" class="num" aria-label="Поворот на 180 градусов">180°</button>
+        <button type="button" data-act="hard" class="wide" aria-label="Жёсткий сброс">⤓ сброс</button>
+      </div>
+    </section>
+
+    <aside class="panel">
+      <section class="card">
+        <h2>Далее</h2>
+        <canvas id="next" width="80" height="144" aria-label="Следующие фигуры"></canvas>
+      </section>
+
+      <section class="card keys">
+        <h2>Управление</h2>
+        <dl>
+          <dt>← →</dt><dd>сдвиг, держи — повтор</dd>
+          <dt>↓</dt><dd>мягкий сброс</dd>
+          <dt>Space</dt><dd>жёсткий сброс</dd>
+          <dt>↑ / X</dt><dd>поворот по часовой</dd>
+          <dt>Z</dt><dd>поворот против</dd>
+          <dt>F / Ctrl</dt><dd>поворот на 180°</dd>
+          <dt>C / Shift</dt><dd>отложка фигуры</dd>
+          <dt>P / Esc</dt><dd>пауза</dd>
+          <dt>R</dt><dd>новая игра</dd>
+          <dt>M</dt><dd>звук</dd>
+        </dl>
+      </section>
+
+      <p class="note">Скорость растёт с уровнем — сейчас <b id="speed">1</b>.</p>
+    </aside>
+
+  </div>
+
+  <footer class="foot">
+    <p>
+      Очки: ряды 100 / 300 / 500 / 800 × уровень, спина и тетрадо — дороже, B2B умножает на 1.5,
+      идеальная очистка поля даёт крупный бонус.
+    </p>
+  </footer>
+
+</main>
+
+<script src="engine.js"></script>
+<script src="game.js"></script>
+</body>
+</html>

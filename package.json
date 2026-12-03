@@ -1,0 +1,9 @@
+{
+  "name": "kubopad",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Кубопад — аркадная головоломка о падающих блоках, HTML + JS без зависимостей",
+  "scripts": {
+    "test": "node test/engine.test.js && node test/ui.test.js"
+  }
+}
