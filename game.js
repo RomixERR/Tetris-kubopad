@@ -415,6 +415,7 @@ const dom = {
   pad: document.getElementById('pad'),
   muteBtn: document.getElementById('muteBtn'),
   pauseBtn: document.getElementById('pauseBtn'),
+  holdCard: document.getElementById('holdCard'),
 };
 
 function fmtTime(ms) {
@@ -428,7 +429,7 @@ function updateStats(view) {
   dom.level.textContent = String(view.level);
   dom.lines.textContent = String(view.lines);
   dom.time.textContent = fmtTime(view.time);
-  dom.speed.textContent = view.level;
+  dom.speed.textContent = view.speedLevel;
   dom.combo.classList.toggle('on', view.combo > 0);
   dom.combo.textContent = 'x' + (view.combo + 1) + ' комбо';
   dom.b2b.classList.toggle('on', view.b2b);
@@ -596,7 +597,7 @@ function onEvent(type, data) {
     showBanner('ИДЕАЛЬНО!', '+' + data.bonus.toLocaleString('ru-RU'), 1500, '#ffe27a');
     fx.flash = 1;
   } else if (type === 'levelUp') {
-    showBanner('УРОВЕНЬ ' + data.level, 'фигуры падают быстрее', 1100, '#9dffb0');
+    showBanner('УРОВЕНЬ ' + data.level, 'очкам теперь больше вес', 1100, '#9dffb0');
   } else if (type === 'gameOver') {
     if (data.score > best) {
       best = data.score;
@@ -751,6 +752,16 @@ dom.pauseBtn.addEventListener('click', () => {
   syncOverlay(true);
 });
 
+/* ---------------- тап по карточке «Отложка» ---------------- */
+
+dom.holdCard.addEventListener('pointerdown', (e) => {
+  e.preventDefault();
+  sfx.ensure();
+  if (engine.state !== 'playing') return;
+  engine.hold();
+});
+dom.holdCard.addEventListener('contextmenu', (e) => e.preventDefault());
+
 /* ---------------- сенсор: жесты по полю и кнопки ---------------- */
 
 let cellPx = CELL;
@@ -760,12 +771,12 @@ function measure() {
   if (rect.width) cellPx = rect.width / COLS;
 }
 
-let stroke = null;
+let stroke = null;   // { x, y, t, steps, mode: 'idle' | 'soft' }
 
 boardCanvas.addEventListener('pointerdown', (e) => {
   sfx.ensure();
   if (engine.state !== 'playing') { primaryAction(); return; }
-  stroke = { x: e.clientX, y: e.clientY, t: performance.now(), steps: 0 };
+  stroke = { x: e.clientX, y: e.clientY, t: performance.now(), steps: 0, mode: 'idle' };
   if (boardCanvas.setPointerCapture) {
     try { boardCanvas.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
   }
@@ -773,8 +784,19 @@ boardCanvas.addEventListener('pointerdown', (e) => {
 
 boardCanvas.addEventListener('pointermove', (e) => {
   if (!stroke) return;
+  const dx = e.clientX - stroke.x;
+  const dy = e.clientY - stroke.y;
+  // вертикальный свайп вниз = удержание ↓: фигура падает с интервалом SOFT,
+  // пока палец/ЛКМ не отпущен.
+  if (stroke.mode === 'idle' && dy > 26 && dy > Math.abs(dx)) {
+    stroke.mode = 'soft';
+    softHeld = true;
+    softTimer = SOFT;       // первый шаг сразу, как при нажатии ↓
+    return;
+  }
+  if (stroke.mode === 'soft') return;
   const step = Math.max(14, cellPx * 0.85);   // один «шаг» свайпа в CSS-пикселях
-  const target = Math.round((e.clientX - stroke.x) / step);
+  const target = Math.round(dx / step);
   let guard = 0;
   while (stroke.steps !== target && guard++ < 6) {
     const dir = target > stroke.steps ? 1 : -1;
@@ -785,16 +807,21 @@ boardCanvas.addEventListener('pointermove', (e) => {
 
 boardCanvas.addEventListener('pointerup', (e) => {
   if (!stroke) return;
-  const dy = e.clientY - stroke.y;
   const dx = e.clientX - stroke.x;
+  const dy = e.clientY - stroke.y;
   const dt = performance.now() - stroke.t;
-  if (dy > 60 && dt < 320) engine.hardDrop();
-  else if (dy > 26) { while (engine.softDrop()) { /* вниз до опоры */ } }
-  else if (Math.abs(dx) < 14 && Math.abs(dy) < 14 && dt < 400) engine.rotate(1);
+  if (stroke.mode === 'soft') {
+    softHeld = false;
+  } else if (Math.abs(dx) < 14 && Math.abs(dy) < 14 && dt < 400) {
+    engine.rotate(1);
+  }
   stroke = null;
 });
 
-boardCanvas.addEventListener('pointercancel', () => { stroke = null; });
+boardCanvas.addEventListener('pointercancel', () => {
+  if (stroke && stroke.mode === 'soft') softHeld = false;
+  stroke = null;
+});
 
 const padActions = {
   left: () => pressDir(-1),

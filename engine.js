@@ -17,6 +17,12 @@ const MAX_RESETS = 15;    // сколько раз можно сбросить l
 const CLEAR_MS = 260;     // длительность анимации уничтожения линий
 const SOFT_DROP_MS = 30;  // интервал мягкого сброса
 
+// ---- кривая скорости: пила по очкам ----
+const SPEED_MS_START    = 1000;     // пауза между клетками в начале цикла
+const SPEED_MS_FLOOR    = 80;       // потолок скорости: быстрее не будет никогда
+const SPEED_CYCLE_PEAK  = 500000;   // очки, на которых скорость на пике
+const SPEED_CYCLE_RESET = 100000;   // до каких очков сбрасывается скорость
+
 const TYPES = ['I', 'J', 'L', 'O', 'S', 'T', 'Z'];
 const COLOR_ID = { I: 1, J: 2, L: 3, O: 4, S: 5, T: 6, Z: 7 };
 
@@ -195,10 +201,20 @@ class Engine {
     return y;
   }
 
+  /** Позиция в пилообразном цикле скорости (в очках): 0…SPEED_CYCLE_PEAK. */
+  speedCycleScore() {
+    let s = this.score;
+    if (s > SPEED_CYCLE_PEAK) {
+      const cycle = SPEED_CYCLE_PEAK - SPEED_CYCLE_RESET; // 400 000
+      s = SPEED_CYCLE_RESET + ((s - SPEED_CYCLE_RESET) % cycle);
+    }
+    return s;
+  }
+
   dropInterval() {
-    const l = this.level;
-    const seconds = Math.pow(0.8 - (l - 1) * 0.007, l - 1);
-    return Math.max(30, Math.round(seconds * 1000));
+    const t = this.speedCycleScore() / SPEED_CYCLE_PEAK;  // 0…1
+    const ms = SPEED_MS_START + (SPEED_MS_FLOOR - SPEED_MS_START) * t;
+    return Math.max(SPEED_MS_FLOOR, Math.round(ms));
   }
 
   fillFieldRows() {
@@ -572,6 +588,7 @@ class Engine {
       score: this.score,
       lines: this.lines,
       level: this.level,
+      speedLevel: 1 + Math.floor(this.speedCycleScore() * 9 / SPEED_CYCLE_PEAK),
       combo: this.combo,
       b2b: this.b2b,
       time: this.time,
@@ -583,6 +600,7 @@ const KUBOPAD_ENGINE_API = {
   Engine,
   COLS, ROWS, HIDDEN, HEIGHT, TYPES, COLOR_ID,
   SHAPES, LOCK_DELAY, CLEAR_MS, SOFT_DROP_MS,
+  SPEED_MS_START, SPEED_MS_FLOOR, SPEED_CYCLE_PEAK, SPEED_CYCLE_RESET,
 };
 
 if (typeof window !== 'undefined') window.Kubopad = KUBOPAD_ENGINE_API;
